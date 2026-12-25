@@ -92,6 +92,12 @@ function modelFromMetadata(
   };
   const capabilityOverrides = getModelCapabilityOverrides(capabilityContext);
   const api = getModelApiOverride(capabilityContext);
+  const metadataInput = metadata.modalities?.input;
+  const input: InputModality[] = metadataInput
+    ? (metadataInput.includes("image") ? ["text", "image"] : ["text"])
+    : (limits?.input ?? inputFromMetadata(metadata, cpaModel));
+  const preferredContextWindow = metadata.limit?.context ?? limits?.contextWindow ?? cpaModel.context_window;
+  const preferredMaxTokens = metadata.limit?.output ?? limits?.maxTokens ?? cpaModel.max_tokens ?? PI_MODEL_DEFAULTS.maxTokens;
 
   return {
     id: cpaModel.id,
@@ -101,10 +107,15 @@ function modelFromMetadata(
     ...(capabilityOverrides.thinkingLevelMap
       ? { thinkingLevelMap: capabilityOverrides.thinkingLevelMap }
       : {}),
-    input: limits?.input ?? inputFromMetadata(metadata, cpaModel),
+    input,
     cost: costFromMetadata(metadata),
-    contextWindow: contextWindowForModel(capabilityContext, metadata.limit?.context ?? cpaModel.context_window, gpt56ContextWindow, limits?.contextWindow),
-    maxTokens: limits?.maxTokens ?? metadata.limit?.output ?? cpaModel.max_tokens ?? PI_MODEL_DEFAULTS.maxTokens,
+    contextWindow: contextWindowForModel(
+      capabilityContext,
+      preferredContextWindow,
+      gpt56ContextWindow,
+      metadata.limit?.context !== undefined ? undefined : limits?.contextWindow,
+    ),
+    maxTokens: preferredMaxTokens,
   };
 }
 

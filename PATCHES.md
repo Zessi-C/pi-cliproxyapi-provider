@@ -15,3 +15,6 @@
    - Raised default `backgroundTimeoutMs` in `src/catalog.ts` from `2000ms` to `5000ms` to avoid silent timeouts on ~1.3s cold requests.
 5. **Disambiguate duplicate model display names by CPA `owned_by` source** (`src/provider.ts`):
    - When multiple CPA models resolve to the same base `models.dev` display name (ignoring trailing 4-digit release tags such as ` 1214`), append ` (${owned_by})` so multi-upstream channels (e.g. `mistral-bridge` vs `nbapi`) stay clearly distinguishable in pickers.
+6. **Prefer `models.dev` metadata over CPA gateway placeholder limits and reasoning levels** (`src/provider.ts`, `src/model-capabilities.ts`):
+   - Upstream `v0.17.x` lets CPA's `cpa-model-limits.json` and `supported_reasoning_levels` override `models.dev`, which downgraded bridge models (e.g. `deepseek-v4.1-flash-mistral` and `deepseek-v4-flash` to `128K/8.2K`) and altered `thinkingLevelMap` for `deepseek-v4.1-flash-nbapi`, `grok-4.7`, and `gemini-4-neon-cc-format`.
+   - When a model matches `models.dev`, prefer `models.dev` `modalities.input`, `limit.context`, `limit.output`, `reasoning`, and `reasoning_options`; keep CPA limits and `supported_reasoning_levels` as fallbacks for unmatched models or missing fields.

@@ -174,7 +174,9 @@ const MODEL_CAPABILITY_RULES: readonly ModelCapabilityRule[] = [
     },
   },
   {
-    matches: (context) => Array.isArray(context.cpaModel?.supported_reasoning_levels),
+    matches: (context) =>
+      Array.isArray(context.cpaModel?.supported_reasoning_levels)
+      && context.metadata === undefined,
     overrides: (context) => capabilitiesFromSupportedReasoningLevels(context.cpaModel?.supported_reasoning_levels),
   },
 ];
@@ -189,11 +191,26 @@ export function getModelCapabilityOverrides(context: ModelCapabilityContext): Mo
     if (overrides.thinkingLevelMap) resolved.thinkingLevelMap = { ...overrides.thinkingLevelMap };
   }
 
-  // Also derive thinkingLevelMap from models.dev reasoning_options for non-Anthropic
-  // models that don't already have an explicit family rule or CPA supported_reasoning_levels.
+  // Prefer models.dev reasoning_options for matched models that don't already have
+  // an explicit family rule (e.g. deepseek-v4.1-flash, glm-5.3, gemini-4-neon, grok-4.7).
   if (!resolved.thinkingLevelMap) {
     const derived = thinkingLevelMapFromReasoningOptions(reasoningMetadata(context));
     if (derived) resolved.thinkingLevelMap = derived;
+  }
+
+  // Only fall back to CPA supported_reasoning_levels when models.dev lacks reasoning_options
+  // and does not explicitly mark the model as non-reasoning.
+  if (
+    !resolved.thinkingLevelMap
+    && context.metadata !== undefined
+    && context.metadata.reasoning !== false
+    && Array.isArray(context.cpaModel?.supported_reasoning_levels)
+  ) {
+    const fallback = capabilitiesFromSupportedReasoningLevels(context.cpaModel.supported_reasoning_levels);
+    if (fallback.reasoning !== undefined && resolved.reasoning === undefined) {
+      resolved.reasoning = fallback.reasoning;
+    }
+    if (fallback.thinkingLevelMap) resolved.thinkingLevelMap = fallback.thinkingLevelMap;
   }
 
   return resolved;
