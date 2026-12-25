@@ -27,6 +27,55 @@ export const DEFAULT_CONFIG: CpaProviderConfig = {
   grammarToolModels: [],
 };
 
+export function modelsJsonPath(): string {
+  return join(homedir(), ".pi", "agent", "models.json");
+}
+
+export function authJsonPath(): string {
+  return join(homedir(), ".pi", "agent", "auth.json");
+}
+
+export function resolveStartupApiKey(
+  config: Pick<CpaProviderConfig, "providerName" | "apiKey">,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (config.apiKey && !config.apiKey.startsWith("!")) return config.apiKey;
+  if (env.CLIPROXYAPI_API_KEY?.trim()) return env.CLIPROXYAPI_API_KEY.trim();
+  const path = authJsonPath();
+  if (!existsSync(path)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const entry = (parsed as Record<string, unknown>)[config.providerName];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
+    const record = entry as Record<string, unknown>;
+    if (record.type === "api_key" && typeof record.key === "string" && record.key.trim()) {
+      return record.key.trim();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readModelsJsonCompat(providerName: string): Record<string, unknown> | undefined {
+  const path = modelsJsonPath();
+  if (!existsSync(path)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const providers = (parsed as Record<string, unknown>).providers;
+    if (!providers || typeof providers !== "object" || Array.isArray(providers)) return undefined;
+    const provider = (providers as Record<string, unknown>)[providerName];
+    if (!provider || typeof provider !== "object" || Array.isArray(provider)) return undefined;
+    const compat = (provider as Record<string, unknown>).compat;
+    if (!compat || typeof compat !== "object" || Array.isArray(compat)) return undefined;
+    return compat as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
 export function globalConfigPath(): string {
   return join(homedir(), ".pi", "agent", "pi-cliproxyapi-provider", "config.json");
 }
@@ -145,6 +194,9 @@ function mergeLayer(base: CpaProviderConfig, layer?: ConfigLayer): CpaProviderCo
     headers: { ...base.headers, ...(layer.headers ?? {}) },
     modelAliases: { ...base.modelAliases, ...(layer.modelAliases ?? {}) },
     modelOverrides: mergeModelOverrides(base.modelOverrides, layer.modelOverrides),
+    ...(layer.compat !== undefined || base.compat !== undefined
+      ? { compat: { ...(base.compat ?? {}), ...(layer.compat ?? {}) } }
+      : {}),
   };
 }
 
@@ -313,6 +365,9 @@ function validateConfigLayer(value: unknown, path: string): ConfigLayer {
   if (record.modelAliases !== undefined && !isStringMap(record.modelAliases)) {
     throw new Error(`modelAliases must be an object with string values in config file: ${path}`);
   }
+  if (record.compat !== undefined && (!record.compat || typeof record.compat !== "object" || Array.isArray(record.compat))) {
+    throw new Error(`compat must be an object in config file: ${path}`);
+  }
   const modelOverrides = record.modelOverrides === undefined
     ? undefined
     : parseModelOverrides(record.modelOverrides, "global");
@@ -338,7 +393,15 @@ export function readProjectConfigFile(path: string): ConfigLayer | undefined {
 }
 
 export function loadConfig(cwd: string, env: NodeJS.ProcessEnv = process.env): CpaProviderConfig {
-  return mergeConfigLayers(readConfigFile(globalConfigPath()), readProjectConfigFile(projectConfigPath(cwd)), env);
+  const merged = mergeConfigLayers(readConfigFile(globalConfigPath()), readProjectConfigFile(projectConfigPath(cwd)), env);
+  const modelsCompat = readModelsJsonCompat(merged.providerName);
+  if (!modelsCompat) return merged;
+  // Inherit providers.<name>.compat from models.json (Pi core drops it for extension-registered models).
+  // Explicit config.json compat fields take precedence.
+  return {
+    ...merged,
+    compat: { ...modelsCompat, ...(merged.compat ?? {}) },
+  };
 }
 
 export function writeConfigFile(path: string, config: ConfigLayer): void {

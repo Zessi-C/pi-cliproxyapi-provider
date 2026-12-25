@@ -29,6 +29,7 @@ export interface CpaProviderConfig {
   modelAliases: Record<string, string>;
   modelOverrides: ProviderModelOverrides;
   grammarToolModels?: readonly string[];
+  compat?: Model<Api>["compat"];
 }
 
 export interface ModelsDevReasoningOption {

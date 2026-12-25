@@ -14,6 +14,7 @@ import type { ModelsDevCatalog, ModelsDevMetadata } from "./types.ts";
 export interface ModelCapabilityContext {
   availableModelId: string;
   metadataModelId?: string;
+  ownedBy?: string;
   metadata?: ModelsDevMetadata;
   catalog?: ModelsDevCatalog;
   cpaModel?: CpaModel;
@@ -186,6 +187,13 @@ export function getModelCapabilityOverrides(context: ModelCapabilityContext): Mo
     const overrides = rule.overrides(context);
     if (overrides.reasoning !== undefined) resolved.reasoning = overrides.reasoning;
     if (overrides.thinkingLevelMap) resolved.thinkingLevelMap = { ...overrides.thinkingLevelMap };
+  }
+
+  // Also derive thinkingLevelMap from models.dev reasoning_options for non-Anthropic
+  // models that don't already have an explicit family rule or CPA supported_reasoning_levels.
+  if (!resolved.thinkingLevelMap) {
+    const derived = thinkingLevelMapFromReasoningOptions(reasoningMetadata(context));
+    if (derived) resolved.thinkingLevelMap = derived;
   }
 
   return resolved;

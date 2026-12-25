@@ -85,6 +85,7 @@ function modelFromMetadata(
   const capabilityContext = {
     availableModelId: cpaModel.id,
     metadataModelId: metadata.id,
+    ownedBy: cpaModel.owned_by,
     metadata,
     catalog,
     cpaModel,
@@ -120,7 +121,7 @@ function defaultModel(
   gpt56ContextWindow: Gpt56ContextWindowMode,
   limits?: CpaModelLimits,
 ): ProviderModelConfigLike {
-  const modelContext = { availableModelId: cpaModel.id, cpaModel };
+  const modelContext = { availableModelId: cpaModel.id, ownedBy: cpaModel.owned_by, cpaModel };
   const capabilityOverrides = getModelCapabilityOverrides(modelContext);
   const api = getModelApiOverride(modelContext);
 
@@ -194,8 +195,24 @@ export function buildProviderModels(
     return applyModelOverride(model, overrides);
   });
 
+  // Disambiguate display names that collide (ignoring trailing 4-digit release tags like " 1214")
+  // using CPA's owned_by source label so multi-upstream channels stay distinguishable in pickers.
+  const baseName = (name: string) => name.replace(/\s+\d{4}$/, "").trim().toLowerCase();
+  const baseCounts = new Map<string, number>();
+  for (const model of models) {
+    const key = baseName(model.name);
+    baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
+  }
+  const disambiguatedModels = models.map((model, idx) => {
+    const source = cpaModels[idx]?.owned_by?.trim();
+    if (!source) return model;
+    if ((baseCounts.get(baseName(model.name)) ?? 0) < 2) return model;
+    if (model.name.toLowerCase().includes(source.toLowerCase())) return model;
+    return { ...model, name: `${model.name} (${source})` };
+  });
+
   return {
-    models,
+    models: disambiguatedModels,
     stats: {
       total: cpaModels.length,
       enriched,

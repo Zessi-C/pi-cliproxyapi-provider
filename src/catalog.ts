@@ -175,7 +175,7 @@ export class ProviderCatalog {
           throw new Error("CPA discovery requires a resolved credential");
         }
         const headers = discoveryHeaders(this.options.config, apiKey);
-        const timeoutMs = mode === "background" ? this.options.backgroundTimeoutMs ?? 2_000 : this.options.manualTimeoutMs ?? 10_000;
+        const timeoutMs = mode === "background" ? this.options.backgroundTimeoutMs ?? 5_000 : this.options.manualTimeoutMs ?? 10_000;
         const limitsRequest = fetchCpaModelLimits(this.options.config.baseUrl, headers, timeoutMs, signal).catch(() => undefined);
         const fresh = await fetchCpaModels(this.options.config.baseUrl, headers, timeoutMs, signal);
         if (mode === "background" && current.cpaModels.length > 0 && fresh.length === 0) {

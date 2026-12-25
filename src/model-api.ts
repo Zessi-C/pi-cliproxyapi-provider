@@ -3,6 +3,7 @@ import type { ProviderModelConfigLike } from "./types.ts";
 export interface ModelApiContext {
   availableModelId: string;
   metadataModelId?: string;
+  ownedBy?: string;
 }
 
 const GPT_5_3_CODEX_MODEL = /^gpt-5\.3-codex(?:-|$)/;
@@ -100,6 +101,10 @@ export function isGeminiModel(context: ModelApiContext): boolean {
   return matchesModelId(context, GEMINI_MODEL);
 }
 
+export function isAnthropicOwnedModel(context: ModelApiContext): boolean {
+  return context.ownedBy?.trim().toLowerCase() === "anthropic";
+}
+
 /**
  * Select a model-level API when a mixed CLIProxyAPI catalog cannot share the
  * provider default.
@@ -108,13 +113,15 @@ export function isGeminiModel(context: ModelApiContext): boolean {
  *   use the Responses API so Pi receives the Responses usage shape needed for
  *   token-cost accounting. CLIProxyAPI serves these from Codex OAuth
  *   credentials, whose upstream is Responses-only.
- * - Claude models use the Anthropic Messages API, which CLIProxyAPI serves
- *   faithfully at `/v1/messages`. The Chat Completions shape cannot represent
- *   signed thinking blocks or per-turn thinking effort, so routing Claude
- *   through it drops signatures and breaks multi-turn reasoning replay.
+ * - Models whose CPA `/v1/models` entry reports `owned_by: "anthropic"` use
+ *   the Anthropic Messages API (`/v1/messages`). This covers both Claude models
+ *   and Anthropic-format aliases such as `gemini-4-neon-cc-format`, preserving
+ *   signed thinking blocks across multi-turn tool calls.
+ * - All other models return `undefined` and fall back to the provider default
+ *   (`openai-completions`).
  */
 export function getModelApiOverride(context: ModelApiContext): ProviderModelConfigLike["api"] | undefined {
   if (isCodexResponsesModel(context)) return "openai-responses";
-  if (isClaudeModel(context)) return "anthropic-messages";
+  if (isClaudeModel(context) || isAnthropicOwnedModel(context)) return "anthropic-messages";
   return undefined;
 }

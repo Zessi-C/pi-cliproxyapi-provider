@@ -34,37 +34,42 @@ export function normalizeProviderModels(
   models: ProviderModelConfigLike[],
   providerBaseUrl?: string,
   grammarToolModels?: readonly string[],
+  providerCompat?: ProviderModelConfigLike["compat"],
 ): ProviderModelConfigLike[] {
   const grammarRoutes = new Set(grammarToolModels ?? []);
-  return models.map((model) => ({
-    ...model,
-    // CLIProxyAPI accepts OpenAI-compatible function tools for both Chat
-    // Completions and Responses models, but Pi's strict all-properties-required
-    // rewrite destroys optional argument semantics for multi-mode extension
-    // tools. Keep each model's API selection and disable only that rewrite.
-    compat: {
-      ...compatWithoutGrammarTools(model.compat),
-      supportsStrictMode: false,
-      // Anthropic Messages models use the same adaptive thinking path pi uses
-      // for anthropic/* models, so effort rides on a top-level `output_config`.
-      //
-      // `supportsMidConvoEffort` is deliberately NOT set. It makes pi attach a
-      // per-message `output_config` to synthesized system messages behind the
-      // mid-conversation-output-config beta; CLIProxyAPI does not honor that
-      // beta and rejects the request with
-      // `messages.N.output_config: Extra inputs are not permitted`. Top-level
-      // `output_config` is accepted, so adaptive thinking still works.
-      ...(model.api === "anthropic-messages"
-        ? { forceAdaptiveThinking: true }
+  return models.map((model) => {
+    const isCompletions = model.api === undefined || model.api === "openai-completions";
+    return {
+      ...model,
+      // CLIProxyAPI accepts OpenAI-compatible function tools for both Chat
+      // Completions and Responses models, but Pi's strict all-properties-required
+      // rewrite destroys optional argument semantics for multi-mode extension
+      // tools. Keep each model's API selection and disable only that rewrite.
+      compat: {
+        ...(isCompletions && providerCompat ? providerCompat : {}),
+        ...compatWithoutGrammarTools(model.compat),
+        supportsStrictMode: false,
+        // Anthropic Messages models use the same adaptive thinking path pi uses
+        // for anthropic/* models, so effort rides on a top-level `output_config`.
+        //
+        // `supportsMidConvoEffort` is deliberately NOT set. It makes pi attach a
+        // per-message `output_config` to synthesized system messages behind the
+        // mid-conversation-output-config beta; CLIProxyAPI does not honor that
+        // beta and rejects the request with
+        // `messages.N.output_config: Extra inputs are not permitted`. Top-level
+        // `output_config` is accepted, so adaptive thinking still works.
+        ...(model.api === "anthropic-messages"
+          ? { forceAdaptiveThinking: true }
+          : {}),
+        ...(model.api === "openai-responses" && grammarRoutes.has(model.id)
+          ? { supportsOpenAIGrammarTools: true }
+          : {}),
+      },
+      ...(providerBaseUrl && model.api === "anthropic-messages"
+        ? { baseUrl: anthropicBaseUrl(providerBaseUrl) }
         : {}),
-      ...(model.api === "openai-responses" && grammarRoutes.has(model.id)
-        ? { supportsOpenAIGrammarTools: true }
-        : {}),
-    },
-    ...(providerBaseUrl && model.api === "anthropic-messages"
-      ? { baseUrl: anthropicBaseUrl(providerBaseUrl) }
-      : {}),
-  }));
+    };
+  });
 }
 
 export function buildProviderRegistration(
@@ -81,7 +86,7 @@ export function buildProviderRegistration(
       apiKey: config.authRequired ? config.apiKey ?? "$CLIPROXYAPI_API_KEY" : "cliproxyapi-no-auth",
       authHeader: config.authRequired && config.authHeader,
       headers: Object.keys(config.headers).length > 0 ? config.headers : undefined,
-      models: normalizeProviderModels(models, config.baseUrl, config.grammarToolModels),
+      models: normalizeProviderModels(models, config.baseUrl, config.grammarToolModels, config.compat),
       refreshModels,
     },
   };
